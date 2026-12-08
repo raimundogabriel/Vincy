@@ -8,7 +8,7 @@ Desenvolver e validar o circuito eletrônico e a integração embarcada da pulse
 - **Fora:** desenvolvimento da interface do aplicativo móvel (apenas seus requisitos de integração são considerados).
 
 ## Stack atual
-- Plataforma embarcada: **ESP32 ou Raspberry Pi Zero** — `TODO: definir a placa final e o modelo exato`
+- Plataforma embarcada: **ESP32** — `TODO: modelo exato (placa/DevKit)`
 - Sensor: sensor de som — `TODO: modelo exato`
 - Atuador: motor de vibração — `TODO: modelo/voltagem`
 - Comunicação pulseira↔app: `TODO: definir (BLE é candidato natural)`
