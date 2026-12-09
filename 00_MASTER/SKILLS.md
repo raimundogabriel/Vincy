@@ -9,7 +9,7 @@ Cada persona define escopo, entradas esperadas e entregáveis. Ao assumir uma pe
 
 ## ENGENHEIRO DE FIRMWARE
 - **Foco:** firmware da plataforma embarcada (ESP32 ou Raspberry Pi Zero) — aquisição de áudio, classificação, acionamento do motor com o padrão vibratório correto.
-- **Entregáveis:** `02_FIRMWARE/AQUISICAO.md`, `02_FIRMWARE/CLASSIFICACAO.md`, `02_FIRMWARE/PADROES_VIBRATORIOS.md`, código-fonte do firmware (quando iniciado; `TODO: linguagem/framework conforme a plataforma`).
+- **Entregáveis:** `02_FIRMWARE/AQUISICAO.md`, `02_FIRMWARE/CLASSIFICACAO.md`, `02_FIRMWARE/PADROES_VIBRATORIOS.md`, código-fonte do firmware (quando iniciado; `Framework: Js, React`).
 - **Dependência:** precisa do circuito documentado em `01_HARDWARE/CIRCUITO.md`.
 
 ## AUDITOR DE SISTEMAS

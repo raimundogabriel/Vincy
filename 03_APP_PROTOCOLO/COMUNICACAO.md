@@ -6,10 +6,10 @@
 - Configuração remota de sons e padrões vibratórios.
 
 ## Candidatos
-- `TODO: BLE, Wi-Fi, outros.`
+- `Wi-Fi.`
 
 ## Formato de mensagens
-`TODO: definir (ex.: JSON, binário).`
+`JSON`
 
 ## Segurança e pareamento
 `TODO.`
