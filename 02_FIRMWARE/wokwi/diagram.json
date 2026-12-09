@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "author": "Projeto Vincy",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-s3-devkitc-1", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "pot1", "top": -110, "left": -160, "attrs": { "label": "Nivel de som" } },
+    { "type": "wokwi-pushbutton", "id": "btn1", "top": 20, "left": -230, "attrs": { "color": "red", "label": "Buzina" } },
+    { "type": "wokwi-pushbutton", "id": "btn2", "top": 80, "left": -230, "attrs": { "color": "red", "label": "Sirene" } },
+    { "type": "wokwi-pushbutton", "id": "btn3", "top": 140, "left": -230, "attrs": { "color": "yellow", "label": "Alarme" } },
+    { "type": "wokwi-pushbutton", "id": "btn4", "top": 200, "left": -230, "attrs": { "color": "blue", "label": "Telefone" } },
+    { "type": "wokwi-pushbutton", "id": "btn5", "top": 260, "left": -230, "attrs": { "color": "green", "label": "Porta" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": 60, "left": 200, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "led1", "top": 120, "left": 240, "attrs": { "color": "orange", "label": "Motor" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "pot1:VCC", "esp:3V3.1", "red", [] ],
+    [ "pot1:GND", "esp:GND.1", "black", [] ],
+    [ "pot1:SIG", "esp:1", "green", [] ],
+
+    [ "btn1:1.r", "esp:4", "green", [] ],
+    [ "btn1:2.l", "esp:GND.1", "black", [] ],
+    [ "btn2:1.r", "esp:5", "green", [] ],
+    [ "btn2:2.l", "esp:GND.1", "black", [] ],
+    [ "btn3:1.r", "esp:6", "green", [] ],
+    [ "btn3:2.l", "esp:GND.1", "black", [] ],
+    [ "btn4:1.r", "esp:7", "green", [] ],
+    [ "btn4:2.l", "esp:GND.1", "black", [] ],
+    [ "btn5:1.r", "esp:15", "green", [] ],
+    [ "btn5:2.l", "esp:GND.1", "black", [] ],
+
+    [ "esp:2", "r1:1", "orange", [] ],
+    [ "r1:2", "led1:A", "orange", [] ],
+    [ "led1:C", "esp:GND.2", "black", [] ]
+  ],
+  "dependencies": {}
+}
