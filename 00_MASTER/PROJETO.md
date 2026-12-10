@@ -9,10 +9,12 @@ Desenvolver e validar o circuito eletrônico e a integração embarcada da pulse
 
 ## Stack atual
 - Plataforma embarcada: **ESP32** — `ESP 32 S3 Development Board 1.47 inch LCD Touch Screen 1.47 Inch Display 172x320 SD AXS5106L`
-- Sensor: sensor de som — `TODO: sugerir modelos de sensor de som`
-- Atuador: motor de vibração — `TODO: sugerir modelos `
-- Comunicação pulseira↔app: `Wi-Fi`
-- Simulação: Wokwi (candidato para validação de firmware)
+- Sensor: microfone digital **INMP441** (I2S) — proposta; justificativa em `02_FIRMWARE/pulseira/README.md`
+- Atuador: motor de vibração tipo moeda 1027 (ERM 10 mm, 3 V) com driver BC337 + diodo ou módulo DRV2605L — proposta
+- Comunicação pulseira↔app: Wi-Fi + JSON por WebSocket (BLE no futuro, para economizar bateria)
+- Tela: LCD da placa mostra o som reconhecido
+- Firmware: C/C++ (Arduino-ESP32) em `02_FIRMWARE/pulseira/`
+- Simulação: Wokwi (pulseira com áudio sintético em `02_FIRMWARE/pulseira/wokwi/`; gerador de sons em `02_FIRMWARE/wokwi/`)
 
 ## Referências
 - Documento original em `05_DOC_ORIGINAL/`.

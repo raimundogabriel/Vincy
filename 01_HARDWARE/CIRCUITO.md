@@ -1,6 +1,6 @@
 # Circuito Eletrônico
 
-> **Plataforma alvo:** ESP32 (decisão do autor em 2026-12-08; modelo exato `TODO`).
+> **Plataforma alvo:** ESP32-S3 — Waveshare ESP32-S3-Touch-LCD-1.47 (placa do Enzo).
 > **Protótipo validado em bancada:** Arduino Nano + sensor de som + motor de vibração, em estrutura articulada impressa em 3D (fonte: `05_DOC_ORIGINAL/Resumo_do_Projeto_Vincy.pdf`).
 >
 > Convenção deste documento:
@@ -40,17 +40,23 @@ Observações:
 
 ## Componentes e pinagem
 
-| Componente | Pino no Nano (protótipo) | Pino no ESP32 (proposta — validar) | Observações |
-|---|---|---|---|
-| Sensor de som — saída analógica | `TODO` | GPIO34 (ADC1_CH6, somente entrada) | Usar sempre ADC1 (GPIO32–39): ADC2 fica indisponível com Wi-Fi/BLE ativos. Modelo do sensor `TODO`. |
-| Sensor de som — saída digital (limiar), se houver | `TODO` | GPIO35 (somente entrada) | Só se o módulo tiver saída D0 de comparador. |
-| Microfone I2S (alternativa, se o sensor for digital) | — | `TODO` (BCLK / WS / DATA) | Só se o sensor escolhido for I2S; substitui as linhas acima. |
-| Motor de vibração — controle | `TODO` | GPIO25 (saída, PWM via LEDC) | **Não acionar o motor direto pelo GPIO**: o ESP32 opera em 3,3 V com corrente por pino limitada. Usar transistor/MOSFET + diodo de roda livre, ou módulo driver. Driver `TODO`. |
-| Alimentação do sensor | `TODO` | 3V3 / GND | Confirmar se o sensor opera em 3,3 V (`TODO`). Se for 5 V e tiver saída analógica, a saída pode exceder 3,3 V e exigir divisor resistivo. |
-| Alimentação do motor | `TODO` | Trilho da bateria ou 3V3 (`TODO`) | Depende da tensão nominal do motor (`TODO`). |
-| Alimentação geral | `TODO` (USB?) | Pino 3V3 ou VIN/5V da placa (`TODO`) | Depende de bateria e regulador (`TODO`). |
+> Atualizado em 2026-12-09 para a placa **Waveshare ESP32-S3-Touch-LCD-1.47** (conferido no esquemático oficial).
+> A pinagem anterior (GPIO34/GPIO25) era do ESP32 clássico e não existe no ESP32-S3. Detalhes, desenho do driver
+> e passo a passo de montagem: `02_FIRMWARE/pulseira/README.md`.
 
-Pinos a evitar no ESP32 (restrições gerais da plataforma): GPIO0, 2, 12 e 15 (strapping de boot), GPIO6–11 (flash SPI) e ADC2 (conflito com rádio).
+| Componente | Pino ESP32-S3 (conector de 22 pinos) | Observações |
+|---|---|---|
+| Microfone INMP441 — SCK | GPIO4 (pino 17) | I2S; proposta — validar |
+| Microfone INMP441 — WS | GPIO5 (pino 19) | |
+| Microfone INMP441 — SD | GPIO6 (pino 21) | L/R no GND (canal esquerdo) |
+| Microfone — VDD / GND | 3V3 (pino 8) / GND | |
+| Motor — controle (opção A) | GPIO7 (pino 22) → 470 Ω → base BC337 | 10 kΩ base→GND, diodo 1N4148 em antiparalelo, PWM 20 kHz |
+| Motor — alimentação (opção A) | VBAT (pino 2) | duty limitado a 72% para motor de 3 V |
+| Motor — opção B: DRV2605L | SDA GPIO42 (pino 12), SCL GPIO41 (pino 10), VIN 3V3 | I2C compartilhado com o touch (endereço 0x5A) |
+| Tensão da bateria | GPIO12 (divisor 200 k/100 k da placa) | ADC2: pode falhar com Wi-Fi ligado |
+
+Pinos usados pela placa (não usar): LCD GPIO21, 38, 39, 40, 45, 46; touch GPIO41, 42, 47, 48 (o I2C pode ser
+compartilhado); SD GPIO13–18; USB GPIO19, 20; BOOT GPIO0; PSRAM octal GPIO33–37. Livres: GPIO1–11 (evitar GPIO3, strapping).
 
 ## Alimentação e autonomia
 

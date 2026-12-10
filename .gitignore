@@ -22,3 +22,6 @@ build/
 
 # Logs temporários
 *.log
+
+# Firmware: senha do Wi-Fi
+segredos.h

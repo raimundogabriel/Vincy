@@ -10,18 +10,16 @@
 - `01_HARDWARE/` documentado: diagrama em blocos, pinagem proposta para ESP32, levantamento de alimentação/autonomia, BOM com lacunas explícitas e plano de testes de bancada.
 
 - Projeto auxiliar no Wokwi em `02_FIRMWARE/wokwi/` (ESP32-S3, Arduino C++): gerador dos 5 sons de teste (um botão por som, alto-falante via PWM, volume no potenciômetro). Serve de fonte sonora para os testes do projeto principal.
+- **Firmware da pulseira** em `02_FIRMWARE/pulseira/` (2026-12-09): INMP441 (I2S) → FFT → classificador de regras dos 5 sons → padrões vibratórios (BC337 ou DRV2605L). Pinagem refeita para a Waveshare ESP32-S3-Touch-LCD-1.47 sem conflito com LCD/touch/SD. Modo de simulação para Wokwi (áudio sintético). Teste no PC: 101/120 acertos, 0 confusões, 0 disparos falsos. Tela (alerta por cor de urgência) e Wi-Fi + JSON (WebSocket, página de teste) adicionados no mesmo dia. Compila no core 2.0.14. **Ainda não testado em hardware.**
 
 ## Próxima ação prioritária
-- **Persona:** ENGENHEIRO DE FIRMWARE
-- **Tarefa:** iniciar `02_FIRMWARE/AQUISICAO.md` e `02_FIRMWARE/PADROES_VIBRATORIOS.md` com base em `01_HARDWARE/CIRCUITO.md`, usando a pinagem **proposta** (sensor em GPIO34/ADC1 e motor em GPIO25/PWM via driver) como premissa até a confirmação do autor.
+- **Persona:** ENGENHEIRO DE FIRMWARE / AUDITOR DE SISTEMAS
+- **Tarefa:** montar a pulseira conforme `02_FIRMWARE/pulseira/README.md` (seção 7), rodar no Wokwi, calibrar os limiares com o gerador e depois com sons reais, medir consumo.
 
 ## Bloqueios
-- Perguntas em aberto ao autor (lista completa em `01_HARDWARE/VALIDACAO_BANCADA.md`). As que mais bloqueiam o firmware:
-  - Modelo e tipo de saída do sensor de som (analógica, digital ou I2S). Define o método de aquisição.
-  - Descrição dos 5 padrões vibratórios e da urgência de cada som.
-  - Método de reconhecimento usado no protótipo (limiar, FFT ou modelo treinado).
-  - Modelo exato do ESP32.
-- `00_MASTER/SKILLS.md` ainda descreve a plataforma como "ESP32 ou Raspberry Pi Zero" (fora do escopo desta persona; ajustar em sessão de manutenção).
+- Comprar os componentes sugeridos (INMP441, motor moeda 1027, BC337 + passivos) para o primeiro teste em hardware.
+- Tela, Wi-Fi e I2S ainda não testados na placa real (só compilados).
+- Padrões vibratórios do protótipo com Nano (se existirem) para comparar com a proposta atual.
 
 ## Última atualização
-- 2026-12-08 · ENGENHEIRO DE HARDWARE · handoff para ENGENHEIRO DE FIRMWARE.
+- 2026-12-09 · ENGENHEIRO DE FIRMWARE · firmware da pulseira criado em `02_FIRMWARE/pulseira/`.

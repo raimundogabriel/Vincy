@@ -6,17 +6,17 @@
 
 | Item | Especificação | Qtd | Custo estimado | Link/Fornecedor | Status |
 |---|---|---|---|---|---|
-| Plataforma embarcada | ESP32 (`TODO: modelo/placa — ex.: DevKit, S3, C3, módulo compacto`) | 1 | `TODO` | `TODO` | plataforma definida; modelo em aberto |
-| Sensor de som | `TODO: modelo; saída analógica, digital ou I2S; tensão de operação` | 1 | `TODO` | `TODO` | usado no protótipo; modelo a confirmar |
-| Motor de vibração | `TODO: modelo, tensão nominal, corrente` | 1 | `TODO` | `TODO` | usado no protótipo; modelo a confirmar |
-| Driver do motor | `TODO: transistor/MOSFET ou módulo driver` | 1 | `TODO` | `TODO` | necessário (GPIO do ESP32 não aciona motor direto) |
-| Diodo de roda livre | `TODO` | 1 | `TODO` | `TODO` | necessário se o driver for transistor discreto |
-| Resistor de base/gate | `TODO: valor` | 1 | `TODO` | `TODO` | necessário se o driver for transistor discreto |
+| Plataforma embarcada | Waveshare ESP32-S3-Touch-LCD-1.47 (ESP32-S3R8, 16 MB flash, 8 MB PSRAM, carregador Li-Po integrado) | 1 | `TODO` | `TODO` | definida |
+| Sensor de som | Microfone INMP441 (I2S, 3,3 V, ~1,4 mA) | 1 | `TODO` | `TODO` | proposta (ver `02_FIRMWARE/pulseira/README.md`) |
+| Motor de vibração | Tipo moeda ERM 1027 (10 × 2,7 mm, 3 V, ~60–90 mA) — confirmar datasheet | 1 | `TODO` | `TODO` | proposta |
+| Driver do motor | BC337 (opção A, escolhida para começar) ou módulo DRV2605L (opção B) | 1 | `TODO` | `TODO` | proposta; comparativo no README do firmware |
+| Diodo de roda livre | 1N4148 ou 1N5819 | 1 | `TODO` | `TODO` | opção A |
+| Resistores de base | 470 Ω (série) + 10 kΩ (base→GND) | 2 | `TODO` | `TODO` | opção A |
 | Bateria | `TODO: tipo, tensão, capacidade (mAh)` | 1 | `TODO` | `TODO` | a definir |
-| Módulo de carga/proteção da bateria | `TODO` | 1 | `TODO` | `TODO` | a definir |
-| Regulador de tensão | `TODO: depende da bateria e da placa ESP32` | 0–1 | `TODO` | `TODO` | a definir |
+| Módulo de carga/proteção da bateria | Integrado na placa (ETA6098) | 0 | — | — | conferir se a bateria escolhida tem proteção própria |
+| Regulador de tensão | Integrado na placa (3,3 V) | 0 | — | — | — |
 | Chave liga/desliga | `TODO` | 1 | `TODO` | `TODO` | a definir |
-| Capacitores de desacoplamento | `TODO: valores` | `TODO` | `TODO` | `TODO` | a definir |
+| Capacitores | 10 µF eletrolítico (VBAT) + 100 nF cerâmico (no motor) | 2 | `TODO` | `TODO` | opção A |
 | Fios/conectores | `TODO` | — | `TODO` | `TODO` | a definir |
 | Estrutura | Impressão 3D articulada | 1 | `TODO` | — | definido (fonte: PDF) |
 

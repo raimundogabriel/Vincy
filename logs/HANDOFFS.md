@@ -23,3 +23,14 @@ Formato: data · persona de origem · persona de destino · resumo · artefatos 
 - **Limitações:** sons sintetizados em onda quadrada (não são gravações); volume por duty cycle. Saída real definida pelo autor: mini alto-falante 0,5 W / 8 Ω, via transistor BC337 + 10 Ω / 1 W em série (≈ 0,25 W máx.; proposta, validar em bancada; circuito em `02_FIRMWARE/wokwi/README.md`). `TODO: medir se o volume basta para alcance de 5 e 10 m.`
 - **Pendências do projeto principal (não tratadas aqui):** `SKILLS.md` cita "ESP32 ou Raspberry Pi Zero" e framework "Js, React"; `CIRCUITO.md` usa GPIO34/GPIO25 (pinos do ESP32 clássico, não da S3); Wi-Fi × BLE e autonomia.
 - **Artefatos:** `02_FIRMWARE/wokwi/*`, `00_MASTER/ESTADO_ATUAL.md`, `logs/HANDOFFS.md`.
+
+## 2026-12-09 · ENGENHEIRO DE FIRMWARE · firmware da pulseira (projeto principal)
+- **Origem:** ENGENHEIRO DE FIRMWARE
+- **Destino:** autor (revisão e montagem) / AUDITOR DE SISTEMAS
+- **Resumo:** criado `02_FIRMWARE/pulseira/` (C/C++ Arduino-ESP32): INMP441 I2S (GPIO4/5/6) → FFT 512 a cada 16 ms → classificador de regras (buzina, sirene, alarme, telefone, porta) → padrões vibratórios por ritmo, motor por BC337 (GPIO7, VBAT) ou DRV2605L (I2C GPIO41/42). Pinagem conferida no esquemático da Waveshare ESP32-S3-Touch-LCD-1.47. Modo de simulação para Wokwi (áudio sintético dos sons do gerador, botões + potenciômetro de ruído, LED = motor). Teste no PC (`teste_pc/`): 101/120, 0 confusões, 0 falsos positivos. Compila no core 2.0.14 nas 3 variantes.
+- **Não validado:** hardware real, sons reais, consumo, padrões táteis com usuários. Comunicação com o app não implementada (JSON só no serial).
+- **Artefatos:** `02_FIRMWARE/pulseira/*`, `01_HARDWARE/CIRCUITO.md`, `01_HARDWARE/BOM.md`, `02_FIRMWARE/AQUISICAO.md`, `CLASSIFICACAO.md`, `PADROES_VIBRATORIOS.md`, `00_MASTER/*`.
+
+## 2026-12-09 · ENGENHEIRO DE FIRMWARE · tela + Wi-Fi/JSON + componentes
+- **Resumo:** respostas do autor: componentes ainda não comprados (sugeridos INMP441 e motor moeda 1027, BC337 primeiro); Wi-Fi + JSON agora, BLE depois; LCD deve mostrar o som. Implementados `tela.h` (JD9853 via SPI + Adafruit GFX; alerta na cor da urgência) e `rede.h` (STA ou AP próprio, WebSocket `/ws`, `/status`, página de teste em `/`, comandos `testar`/`ativar`/`status`, sons ativos salvos em NVS). CPU a 80 MHz. Compila nas 3 variantes. Não testado em hardware.
+- **Artefatos:** `02_FIRMWARE/pulseira/*`, `03_APP_PROTOCOLO/COMUNICACAO.md`, `00_MASTER/*`, `01_HARDWARE/BOM.md`, `.gitignore`.

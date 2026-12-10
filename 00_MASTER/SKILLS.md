@@ -8,8 +8,8 @@ Cada persona define escopo, entradas esperadas e entregáveis. Ao assumir uma pe
 - **Perguntas típicas:** qual o consumo do motor? o sensor distingue os 5 sons com ruído de fundo? qual a autonomia esperada?
 
 ## ENGENHEIRO DE FIRMWARE
-- **Foco:** firmware da plataforma embarcada (ESP32 ou Raspberry Pi Zero) — aquisição de áudio, classificação, acionamento do motor com o padrão vibratório correto.
-- **Entregáveis:** `02_FIRMWARE/AQUISICAO.md`, `02_FIRMWARE/CLASSIFICACAO.md`, `02_FIRMWARE/PADROES_VIBRATORIOS.md`, código-fonte do firmware (quando iniciado; `Framework: Js, React`).
+- **Foco:** firmware da plataforma embarcada (ESP32-S3) — aquisição de áudio, classificação, acionamento do motor com o padrão vibratório correto.
+- **Entregáveis:** `02_FIRMWARE/AQUISICAO.md`, `02_FIRMWARE/CLASSIFICACAO.md`, `02_FIRMWARE/PADROES_VIBRATORIOS.md`, código-fonte do firmware em `02_FIRMWARE/pulseira/` (C/C++ com Arduino-ESP32; "JS/React" vale só para o app).
 - **Dependência:** precisa do circuito documentado em `01_HARDWARE/CIRCUITO.md`.
 
 ## AUDITOR DE SISTEMAS
