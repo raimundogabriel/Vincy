@@ -9,7 +9,11 @@
  *   Sirene    emergência   onda: sobe e desce de intensidade, 2x     ~2,0 s
  *   Alarme    alerta       3 toques rápidos + pausa, 2x              ~2,3 s
  *   Telefone  atenção      "trim-trim" (2 médios) + pausa, 2x        ~2,7 s
- *   Porta     rotina       3 toques curtos e leves ("toc toc toc")   ~0,75 s
+ *   Porta     rotina       3 toques curtos e leves ("toc toc toc")   ~0,9 s
+ *   (bateria) aviso        2 vibrações longas e fracas, 1x           ~1,0 s
+ *
+ * Regras físicas do motor de moeda (ERM): ~40 ms para começar a girar, ~90 ms até a força
+ * total e ~115 ms para parar. Por isso: pulsos de pelo menos 150 ms e pausas de pelo menos 120 ms.
  *
  * PROPOSTA — validar com usuários surdos (teste de usabilidade, VALIDACAO_BANCADA.md item 6).
  * Os padrões são tabelas e poderão ser enviados pelo app no futuro.
@@ -33,10 +37,11 @@ struct PadraoVibracao {
 
 static const PassoVibracao P_BUZINA[]   = {{100, 100, 600}, {0, 0, 200}};
 static const PassoVibracao P_SIRENE[]   = {{30, 100, 500}, {100, 30, 500}};
-static const PassoVibracao P_ALARME[]   = {{100, 100, 150}, {0, 0, 100}, {100, 100, 150}, {0, 0, 100},
+static const PassoVibracao P_ALARME[]   = {{100, 100, 150}, {0, 0, 120}, {100, 100, 150}, {0, 0, 120},
                                            {100, 100, 150}, {0, 0, 500}};
 static const PassoVibracao P_TELEFONE[] = {{80, 80, 300}, {0, 0, 150}, {80, 80, 300}, {0, 0, 600}};
-static const PassoVibracao P_PORTA[]    = {{70, 70, 80}, {0, 0, 170}};
+static const PassoVibracao P_PORTA[]    = {{60, 60, 150}, {0, 0, 150}};
+static const PassoVibracao P_BATERIA[]  = {{20, 20, 400}, {0, 0, 200}, {20, 20, 400}};
 
 #define VIB_N(a) (uint8_t)(sizeof(a) / sizeof((a)[0]))
 
@@ -48,15 +53,20 @@ static const PadraoVibracao PADROES[NUM_EVENTOS] = {
     {P_TELEFONE, VIB_N(P_TELEFONE), 2},
     {P_PORTA, VIB_N(P_PORTA), 3},
 };
+static const PadraoVibracao PADRAO_BATERIA = {P_BATERIA, VIB_N(P_BATERIA), 1};
 
 // Toca um padrão sem travar o programa: chame atualizar() com frequência.
 class ReprodutorVibracao {
  public:
-  void iniciar(int evento, unsigned long agoraMs) {
-    padrao_ = &PADROES[evento];
+  // atrasoMs: começa a vibrar só depois deste tempo (ex.: deixar o Wi-Fi transmitir antes).
+  void iniciar(int evento, unsigned long agoraMs, unsigned long atrasoMs = 0) {
+    iniciarPadrao(&PADROES[evento], agoraMs, atrasoMs);
+  }
+  void iniciarPadrao(const PadraoVibracao* padrao, unsigned long agoraMs, unsigned long atrasoMs = 0) {
+    padrao_ = padrao;
     passo_ = 0;
     repeticao_ = 0;
-    inicioPasso_ = agoraMs;
+    inicioPasso_ = agoraMs + atrasoMs;
   }
   void parar() { padrao_ = nullptr; }
   bool ativo() const { return padrao_ != nullptr; }
@@ -64,6 +74,7 @@ class ReprodutorVibracao {
   // Retorna a intensidade (0–100%) para o instante atual.
   float atualizar(unsigned long agoraMs) {
     if (!padrao_) return 0;
+    if ((long)(agoraMs - inicioPasso_) < 0) return 0;   // ainda no atraso inicial
     for (;;) {
       const PassoVibracao& p = padrao_->passos[passo_];
       unsigned long dec = agoraMs - inicioPasso_;
@@ -101,23 +112,46 @@ class Motor {
     definir(0);
     return true;
   }
-  // intensidade: 0–100%. Acima de zero, vai de MOTOR_DUTY_MIN a MOTOR_DUTY_MAX (o motor parte e não passa de ~3 V).
+  // Tensão da bateria (V), para compensar o duty. Chamar a cada leitura da bateria.
+  void definirBateria(float vbat) {
+    if (vbat > 2.5f) vbat_ = vbat;
+  }
+
+  // intensidade: 0–100%. O motor recebe de MOTOR_TENSAO_MIN_V a MOTOR_TENSAO_MAX_V (média),
+  // qualquer que seja a carga da bateria. Cada pulso começa com um "chute" curto de MOTOR_CHUTE_V.
   void definir(float intensidade) {
-    const uint32_t MAXIMO = (1u << MOTOR_PWM_BITS) - 1;
-    uint32_t duty = 0;
+    unsigned long agora = millis();
+    float tensao = 0;
     if (intensidade > 0.5f) {
-      float d = MOTOR_DUTY_MIN + (MOTOR_DUTY_MAX - MOTOR_DUTY_MIN) * intensidade / 100.0f;
-      duty = (uint32_t)(d * MAXIMO);
+      if (!ligado_) {
+        ligado_ = true;
+        chuteAte_ = agora + MOTOR_CHUTE_MS;
+      }
+      tensao = MOTOR_TENSAO_MIN_V + (MOTOR_TENSAO_MAX_V - MOTOR_TENSAO_MIN_V) * intensidade / 100.0f;
+      if ((long)(chuteAte_ - agora) > 0) tensao = MOTOR_CHUTE_V;
+    } else {
+      ligado_ = false;
     }
+    escreverTensao(tensao);
+  }
+  const char* nome() const { return "transistor BC337 (PWM no GPIO7)"; }
+ private:
+  static const int CANAL = 0;
+  float vbat_ = MOTOR_VBAT_PADRAO_V;
+  bool ligado_ = false;
+  unsigned long chuteAte_ = 0;
+
+  void escreverTensao(float tensao) {
+    const uint32_t MAXIMO = (1u << MOTOR_PWM_BITS) - 1;
+    float d = tensao / (vbat_ - MOTOR_QUEDA_TRANSISTOR_V);   // tensão média = duty x (VBAT - queda)
+    if (d > 1.0f) d = 1.0f;                                  // bateria baixa: 100% (o máximo possível)
+    uint32_t duty = tensao > 0 ? (uint32_t)(d * MAXIMO) : 0;
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
     ledcWrite(PINO_MOTOR, duty);
 #else
     ledcWrite(CANAL, duty);
 #endif
   }
-  const char* nome() const { return "transistor BC337 (PWM no GPIO7)"; }
- private:
-  static const int CANAL = 0;
 };
 
 #else
@@ -145,6 +179,8 @@ class Motor {
   void definir(float intensidade) {
     escrever(0x02, (uint8_t)(intensidade * 127.0f / 100.0f));   // RTP com sinal: 0..127
   }
+  // O DRV2605L já regula a tensão no motor (OD_CLAMP), independente da bateria.
+  void definirBateria(float) {}
   const char* nome() const { return "DRV2605L (I2C 0x5A, GPIO41/42)"; }
  private:
   static const uint8_t ENDERECO = 0x5A;

@@ -77,11 +77,7 @@ class Rede {
     WiFi.persistent(false);
     WiFi.setHostname(WIFI_NOME_HOST);
     if (strlen(WIFI_REDE) > 0) {
-      WiFi.mode(WIFI_STA);
-      WiFi.begin(WIFI_REDE, WIFI_SENHA);
-      estado_ = CONECTANDO;
-      inicio_ = millis();
-      Serial.printf("[wifi] conectando em \"%s\"...\n", WIFI_REDE);
+      tentarRedeDeCasa();
     } else {
       criarRedePropria();
     }
@@ -89,25 +85,62 @@ class Rede {
 
   // Chamar a cada volta do loop (não bloqueia).
   void atualizar() {
+    unsigned long agora = millis();
     if (estado_ == CONECTANDO) {
       if (WiFi.status() == WL_CONNECTED) {
         WiFi.setSleep(true);   // modem sleep: o rádio dorme entre os beacons do roteador (economiza bateria)
+        aplicarPotencia();
         iniciarServidor();
         estado_ = CONECTADO;
         Serial.printf("[wifi] conectado. Abra http://%s ou http://%s.local\n", WiFi.localIP().toString().c_str(), WIFI_NOME_HOST);
-      } else if (millis() - inicio_ > WIFI_TEMPO_CONEXAO_MS) {
+      } else if (agora - inicio_ > WIFI_TEMPO_CONEXAO_MS) {
         Serial.println("[wifi] nao conectou na rede de casa");
         criarRedePropria();
       }
       return;
     }
-    if (estado_ == CONECTADO && WiFi.status() != WL_CONNECTED) {
-      // Caiu: o próprio ESP32 tenta reconectar sozinho; os apps terão de reconectar.
-      for (auto& c : clientes_) c.stop();
+    if (estado_ == CONECTADO) {
+      if (WiFi.status() != WL_CONNECTED) {
+        // Caiu: o ESP32 tenta reconectar sozinho. Se demorar demais, cria a rede própria.
+        if (quedaDesde_ == 0) {
+          quedaDesde_ = agora;
+          for (auto& c : clientes_) c.stop();
+        } else if (agora - quedaDesde_ > WIFI_TEMPO_QUEDA_MS) {
+          Serial.println("[wifi] rede de casa sumiu");
+          criarRedePropria();
+          return;
+        }
+      } else {
+        quedaDesde_ = 0;
+      }
+    }
+    // Rede própria (AP) gasta ~3x mais bateria (o rádio não dorme): com a rede de casa configurada,
+    // volta a tentá-la depois de WIFI_AP_TEMPO_MS, desde que nenhum app esteja usando o AP.
+    if (estado_ == REDE_PROPRIA && strlen(WIFI_REDE) > 0 && agora - inicio_ > WIFI_AP_TEMPO_MS &&
+        clientesConectados() == 0 && WiFi.softAPgetStationNum() == 0) {
+      Serial.println("[wifi] tentando a rede de casa de novo");
+      tentarRedeDeCasa();
+      return;
     }
     if (estado_ == DESLIGADO) return;
     atenderNovaConexao();
     for (auto& c : clientes_) lerDoCliente(c);
+  }
+
+  // Bateria fraca: potência de transmissão mínima (picos de corrente menores).
+  void potenciaReduzida(bool reduzir) {
+    if (reduzir == potenciaReduzida_) return;
+    potenciaReduzida_ = reduzir;
+    aplicarPotencia();
+  }
+
+  // Desliga o rádio (antes do deep sleep).
+  void desligar() {
+    for (auto& c : clientes_) c.stop();
+    WiFi.disconnect(true);
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);
+    estado_ = DESLIGADO;
   }
 
   bool ativo() const { return estado_ == CONECTADO || estado_ == REDE_PROPRIA; }
@@ -145,16 +178,38 @@ class Rede {
  private:
   enum Estado { DESLIGADO, CONECTANDO, CONECTADO, REDE_PROPRIA };
   Estado estado_ = DESLIGADO;
-  unsigned long inicio_ = 0;
+  unsigned long inicio_ = 0, quedaDesde_ = 0;
+  bool potenciaReduzida_ = false;
+
+  void tentarRedeDeCasa() {
+    for (auto& c : clientes_) c.stop();
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_REDE, WIFI_SENHA);
+    aplicarPotencia();
+    estado_ = CONECTANDO;
+    inicio_ = millis();
+    quedaDesde_ = 0;
+    Serial.printf("[wifi] conectando em \"%s\"...\n", WIFI_REDE);
+  }
+
+  // Potência de transmissão menor = picos de corrente menores (o 3,3 V aguenta a bateria mais baixa).
+  void aplicarPotencia() {
+    if (WiFi.getMode() == WIFI_OFF) return;
+    WiFi.setTxPower(potenciaReduzida_ ? WIFI_POTENCIA_BATERIA_FRACA : WIFI_POTENCIA);
+  }
   WiFiServer servidor_{WIFI_PORTA};
   WiFiClient clientes_[WIFI_MAX_CLIENTES];
   FuncComando callback_ = nullptr;
 
   void criarRedePropria() {
+    for (auto& c : clientes_) c.stop();
     WiFi.disconnect(true);
     WiFi.mode(WIFI_AP);
     WiFi.softAP(WIFI_AP_NOME, WIFI_AP_SENHA);
+    aplicarPotencia();
     estado_ = REDE_PROPRIA;
+    inicio_ = millis();
     iniciarServidor();
     Serial.printf("[wifi] rede propria \"%s\" (senha %s). Abra http://%s\n", WIFI_AP_NOME, WIFI_AP_SENHA,
                   WiFi.softAPIP().toString().c_str());
@@ -163,6 +218,7 @@ class Rede {
   void iniciarServidor() {
     servidor_.begin();
     servidor_.setNoDelay(true);
+    MDNS.end();   // reinicia ao trocar entre a rede própria e a rede de casa
     if (MDNS.begin(WIFI_NOME_HOST)) MDNS.addService("http", "tcp", WIFI_PORTA);
   }
 

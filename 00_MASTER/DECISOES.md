@@ -26,3 +26,9 @@ Formato: data · decisão · contexto · alternativas consideradas · consequên
 - **Decisão (proposta, aguardando OK do autor):** microfone digital INMP441 em I2S (GPIO4/5/6); classificação embarcada por regras sobre FFT; motor ERM por BC337 + diodo (GPIO7) ou DRV2605L (I2C do touch); firmware em C/C++ (Arduino-ESP32).
 - **Alternativas:** MAX9814 / KY-037 analógicos (ADC ruidoso, não distinguem 5 sons); modelo treinado (precisa de gravações que ainda não existem).
 - **Consequências:** ver `02_FIRMWARE/pulseira/README.md`. Wokwi não simula microfone I2S: simulação usa áudio sintético gerado no firmware.
+
+## 2026-12-10 · Revisão v1.1: pulseira preparada para bateria
+- **Contexto:** análise a fundo (`reports/Pulseira Vincy com bateria.md`) mostrou: carregador da placa desenhado para ~2 A (R18 82 kΩ), placa sem proteção/chave, 3,3 V fora da especificação com picos de Wi-Fi abaixo de ~3,5 V de bateria, leitura da bateria aceitando valores corrompidos do ADC2 e modo AP sem saída (~3× o consumo).
+- **Decisão (pedido do autor: "corrija os erros" e atualize hardware e firmware):** bateria Li-Po ~500 mAh com proteção, chave no BAT+, R18 corrigido para 150–300 mA de carga, 100 µF + 1N5819 no motor; firmware com leitura robusta, avisos e desligamento em 3,35 V (religa acima de 3,50 V), AP com tempo de 3 min, Wi-Fi a 11 dBm (8,5 dBm com bateria fraca), motor com tensão compensada e chute de partida, tela apagada entre alertas (botão BOOT acende), registro de brownouts.
+- **Alternativas:** BLE no lugar do Wi-Fi (economiza pouco, o ESP32 precisa ficar acordado para ouvir; continua para depois); light sleep automático (inviável com I2S contínuo no Arduino 2.0.14).
+- **Consequências:** valores estimados, a confirmar com o plano de testes de bancada do relatório.

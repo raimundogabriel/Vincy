@@ -19,6 +19,11 @@
 class FonteAudio {
  public:
   bool iniciar() {
+#if PINO_MIC_VDD >= 0
+    pinMode(PINO_MIC_VDD, OUTPUT);
+    digitalWrite(PINO_MIC_VDD, HIGH);   // liga o microfone (~2,5 mA máx.; um GPIO aguenta com folga)
+    delay(100);                         // tempo de partida do INMP441
+#endif
     i2s_config_t cfg = {};
     cfg.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX);
     cfg.sample_rate = TAXA_AMOSTRAGEM;
@@ -54,6 +59,19 @@ class FonteAudio {
       // sem perder resolução (é float).
       destino[i] = i < n ? (float)(bruto_[i] >> 8) * (GANHO_DIGITAL / 256.0f) : 0.0f;
     }
+  }
+
+  // Para o clock do microfone (antes do deep sleep): sem clock o INMP441 entra em modo de espera.
+  void parar() {
+    i2s_driver_uninstall(I2S_NUM_0);
+    pinMode(PINO_MIC_SCK, OUTPUT);
+    digitalWrite(PINO_MIC_SCK, LOW);
+    pinMode(PINO_MIC_WS, OUTPUT);
+    digitalWrite(PINO_MIC_WS, LOW);
+#if PINO_MIC_VDD >= 0
+    digitalWrite(PINO_MIC_VDD, LOW);                // corta o microfone de vez
+    gpio_hold_en((gpio_num_t)PINO_MIC_VDD);         // continua desligado no deep sleep
+#endif
   }
 
   const char* nome() const { return "microfone INMP441 (I2S: SCK=GPIO4, WS=GPIO5, SD=GPIO6)"; }
@@ -92,6 +110,8 @@ class FonteAudio {
     // Se o simulador estiver lento, não tenta "recuperar" o atraso.
     if ((int32_t)(micros() - proximo_) > 100000) proximo_ = micros();
   }
+
+  void parar() {}
 
   const char* nome() const { return "SIMULACAO (botoes GPIO2/8/9/10/11, ruido no potenciometro GPIO1)"; }
 

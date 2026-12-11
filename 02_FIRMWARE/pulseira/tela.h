@@ -1,9 +1,13 @@
 /*
  * Vincy — pulseira — TELA (LCD 1,47" da placa, controlador JD9853, 172 x 320)
  *
- * - Repouso: "Ouvindo...", estado do Wi-Fi, bateria e apps conectados (luz de fundo fraca).
  * - Alerta: tela inteira na cor da urgência com o nome do som em letras grandes, por 8 s
  *   (luz de fundo forte). A tela complementa a vibração: não a substitui.
+ * - Estado: "Ouvindo...", Wi-Fi, bateria (% e aviso de bateria fraca) e apps conectados.
+ *   Aparece por 10 s ao ligar, ao apertar o botão BOOT e quando a bateria fica fraca.
+ * - Entre um e outro a tela DORME (luz de fundo 0 e controlador em "sleep in", comando 0x10):
+ *   economiza ~7 a 9 mA, cerca de 1,5 h a mais numa bateria de 500 mAh (LCD_DORMIR_REPOUSO).
+ *   Acordar leva 120 ms (comando 0x11) e é feito sem travar a escuta.
  *
  * Desenho com a biblioteca Adafruit GFX (instalar pelo Gerenciador de Bibliotecas: "Adafruit GFX Library").
  * O quadro é montado na memória (GFXcanvas16, ~110 kB) e enviado de uma vez por SPI.
@@ -98,11 +102,12 @@ class Tela {
     tela_ = new GFXcanvas16(LCD_LARGURA, LCD_ALTURA);
     if (!tela_ || !tela_->getBuffer()) return false;
     pronta_ = true;
+    visivelAte_ = millis() + LCD_TEMPO_ESTADO_MS;   // mostra o estado ao ligar
     return true;
   }
 
-  // Mostra o alerta de um som (por LCD_TEMPO_ALERTA_MS).
-  void mostrarAlerta(int evento) {
+  // Mostra o alerta de um som por 'duracaoMs'.
+  void mostrarAlerta(int evento, unsigned long duracaoMs = LCD_TEMPO_ALERTA_MS) {
     if (!pronta_) return;
     uint16_t cor = corUrgencia(evento);
     GFXcanvas16& t = *tela_;
@@ -116,50 +121,150 @@ class Tela {
     textoGrande(NOMES_TELA[evento], 190, 0xFFFF);
     t.setFont(&FreeSansBold12pt7b);
     centralizar(URGENCIA_TELA[evento], 240, 0xFFFF);
-    enviarQuadro();
-    brilho(LCD_BRILHO_ALERTA);
+    exibir(LCD_BRILHO_ALERTA);
     alertaDesde_ = millis();
+    duracaoAlerta_ = duracaoMs;
     emAlerta_ = true;
   }
 
-  // Tela de repouso. Chamar periodicamente; só redesenha quando algo muda.
-  //   rede: "Wi-Fi de casa", "Rede propria", "Conectando...", "Sem Wi-Fi"; ip: endereço para o app.
-  void atualizarRepouso(const String& rede, const String& ip, float bateriaV, int apps) {
+  // Acende a tela de estado por 'ms' (botão BOOT, bateria fraca...).
+  void mostrarEstado(unsigned long ms = LCD_TEMPO_ESTADO_MS) {
     if (!pronta_) return;
-    if (emAlerta_) {
-      if (millis() - alertaDesde_ < LCD_TEMPO_ALERTA_MS) return;
+    unsigned long ate = millis() + ms;
+    if ((long)(ate - visivelAte_) > 0) visivelAte_ = ate;
+    if (!emAlerta_) desenharEstado(true);
+  }
+
+  // Informa os dados da tela de estado. Chamar a cada ~500 ms; só redesenha se a tela
+  // estiver visível e algo tiver mudado.
+  //   rede: "Wi-Fi de casa", "Vincy-pulseira", "Conectando...", "Sem Wi-Fi"; ip: endereço para o app;
+  //   bateriaV/pct: tensão e % (pct < 0 = sem leitura); aviso: "" ou "BATERIA FRACA" etc.
+  void atualizarEstado(const String& rede, const String& ip, float bateriaV, int pct, const char* aviso, int apps) {
+    rede_ = rede;
+    ip_ = ip;
+    if (pct >= 0) snprintf(linhaBat_, sizeof(linhaBat_), "Bateria %d%% (%.2fV)", pct, bateriaV);
+    else snprintf(linhaBat_, sizeof(linhaBat_), "Bateria: sem leitura");
+    snprintf(aviso_, sizeof(aviso_), "%s", aviso);
+    apps_ = apps;
+    if (pronta_ && !emAlerta_ && visivel()) desenharEstado(false);
+  }
+
+  // Chamar a cada volta do loop: termina de acordar a tela, encerra o alerta e apaga a tela.
+  void servico() {
+    if (!pronta_) return;
+    unsigned long agora = millis();
+    if (acordando_ && agora - acordouEm_ >= 120) {
+      acordando_ = false;
+      comando(0x29, nullptr, 0);   // DISPON
+      enviarQuadro();
+      brilho(brilhoPendente_);
+    }
+    if (emAlerta_ && agora - alertaDesde_ >= duracaoAlerta_) {
       emAlerta_ = false;
       ultimoResumo_ = "";
+      if (visivel()) desenharEstado(true);
     }
-    char linha[40];
-    if (bateriaV > 0.5f) snprintf(linha, sizeof(linha), "Bat %.1fV  Apps %d", bateriaV, apps);
-    else snprintf(linha, sizeof(linha), "Apps conectados: %d", apps);
-    String resumo = rede + "|" + ip + "|" + linha;
-    if (resumo == ultimoResumo_) return;
+#if LCD_DORMIR_REPOUSO
+    if (!emAlerta_ && !dormindo_ && !acordando_ && !visivel()) dormir();
+#endif
+  }
+
+  // Bateria esgotada: avisa por 3 s e apaga (antes do deep sleep).
+  void mostrarDesligando(float bateriaV) {
+    if (!pronta_) return;
+    GFXcanvas16& t = *tela_;
+    t.fillScreen(0x0000);
+    t.fillRoundRect(46, 50, 80, 140, 10, 0xC000);
+    t.fillRect(70, 38, 32, 14, 0xC000);
+    t.fillRoundRect(56, 60, 60, 120, 6, 0x0000);
+    t.fillRect(62, 160, 48, 14, 0xC000);
+    t.setFont(&FreeSansBold12pt7b);
+    centralizar("BATERIA", 235, 0xFFFF);
+    centralizar("ESGOTADA", 262, 0xFFFF);
+    t.setFont(&FreeSansBold9pt7b);
+    char l[24];
+    snprintf(l, sizeof(l), "%.2f V - carregue", bateriaV);
+    centralizar(l, 298, 0xC618);
+    if (dormindo_) {
+      comando(0x11, nullptr, 0);
+      delay(120);
+      dormindo_ = false;
+    }
+    acordando_ = false;
+    comando(0x29, nullptr, 0);
+    enviarQuadro();
+    brilho(40);
+    delay(3000);
+    dormir();
+  }
+
+  // Luz de fundo 0 e controlador em "sleep in" (consumo de µA).
+  void dormir() {
+    if (!pronta_ || dormindo_) return;
+    brilho(0);
+    comando(0x28, nullptr, 0);   // DISPOFF
+    comando(0x10, nullptr, 0);   // SLPIN
+    dormindo_ = true;
+    acordando_ = false;
+  }
+
+ private:
+  GFXcanvas16* tela_ = nullptr;
+  bool pronta_ = false, emAlerta_ = false, dormindo_ = false, acordando_ = false;
+  unsigned long alertaDesde_ = 0, duracaoAlerta_ = LCD_TEMPO_ALERTA_MS, visivelAte_ = 0, acordouEm_ = 0;
+  int brilhoPendente_ = 0, apps_ = 0;
+  String ultimoResumo_, rede_, ip_;
+  char linhaBat_[32] = "", aviso_[24] = "";
+  static const int CANAL_LUZ = 1;   // canal 0 é do motor (core 2.x)
+
+  bool visivel() const {
+#if LCD_DORMIR_REPOUSO
+    return (long)(visivelAte_ - millis()) > 0;
+#else
+    return true;
+#endif
+  }
+
+  // Mostra o quadro montado; se a tela estiver dormindo, acorda sem travar (120 ms em servico()).
+  void exibir(int pctBrilho) {
+    if (dormindo_) {
+      comando(0x11, nullptr, 0);   // SLPOUT
+      dormindo_ = false;
+      acordando_ = true;
+      acordouEm_ = millis();
+    }
+    brilhoPendente_ = pctBrilho;
+    if (acordando_) return;
+    enviarQuadro();
+    brilho(pctBrilho);
+  }
+
+  void desenharEstado(bool forcar) {
+    char linhaApps[24];
+    snprintf(linhaApps, sizeof(linhaApps), "Apps conectados: %d", apps_);
+    String resumo = rede_ + "|" + ip_ + "|" + linhaBat_ + "|" + aviso_ + "|" + linhaApps;
+    if (!forcar && resumo == ultimoResumo_) return;
     ultimoResumo_ = resumo;
 
     GFXcanvas16& t = *tela_;
     t.fillScreen(0x0000);
     t.setFont(&FreeSansBold12pt7b);
-    centralizar("VINCY", 36, 0x07FF);
-    t.drawCircle(LCD_LARGURA / 2, 130, 50, 0x4208);
-    t.drawCircle(LCD_LARGURA / 2, 130, 35, 0x8410);
-    t.fillCircle(LCD_LARGURA / 2, 130, 18, 0x07FF);
-    centralizar("Ouvindo...", 215, 0xFFFF);
+    centralizar("VINCY", 32, 0x07FF);
+    t.drawCircle(LCD_LARGURA / 2, 110, 46, 0x4208);
+    t.drawCircle(LCD_LARGURA / 2, 110, 32, 0x8410);
+    t.fillCircle(LCD_LARGURA / 2, 110, 16, 0x07FF);
+    centralizar("Ouvindo...", 190, 0xFFFF);
     t.setFont(&FreeSansBold9pt7b);
-    centralizar(rede.c_str(), 258, 0xC618);
-    centralizar(ip.c_str(), 282, 0xC618);
-    centralizar(linha, 306, 0xC618);
-    enviarQuadro();
-    brilho(LCD_BRILHO_REPOUSO);
+    if (aviso_[0]) {
+      t.fillRect(0, 202, LCD_LARGURA, 26, 0xC000);
+      centralizar(aviso_, 221, 0xFFFF);
+    }
+    centralizar(rede_.c_str(), 248, 0xC618);
+    centralizar(ip_.c_str(), 268, 0xC618);
+    centralizar(linhaBat_, 290, aviso_[0] ? 0xFD20 : 0xC618);
+    centralizar(linhaApps, 312, 0xC618);
+    exibir(LCD_BRILHO_REPOUSO);
   }
-
- private:
-  GFXcanvas16* tela_ = nullptr;
-  bool pronta_ = false, emAlerta_ = false;
-  unsigned long alertaDesde_ = 0;
-  String ultimoResumo_;
-  static const int CANAL_LUZ = 1;   // canal 0 é do motor (core 2.x)
 
   static uint16_t corUrgencia(int e) {
     switch (e) {

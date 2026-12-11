@@ -19,7 +19,8 @@ para testar a pulseira. Os sons do gerador e os sons sintéticos deste firmware 
 | `dsp.h` | análise de cada quadro: nível, frequência fundamental, proeminência do pico (FFT de 512 pontos) |
 | `classificador.h` | regras que reconhecem os 5 sons |
 | `vibracao.h` | padrões vibratórios e driver do motor (transistor ou DRV2605L) |
-| `tela.h` | LCD da placa: tela de repouso e tela de alerta |
+| `tela.h` | LCD da placa: tela de alerta, tela de estado e tela apagada entre alertas |
+| `bateria.h` | leitura robusta da bateria, avisos de bateria fraca e desligamento para proteger a Li-Po |
 | `rede.h` | Wi-Fi + JSON: WebSocket para o app, `/status` e página de teste |
 | `segredos_exemplo.h` | modelo do `segredos.h` (nome e senha da rede de casa; o `segredos.h` não vai para o git) |
 | `sons_sinteticos.h` | os 5 sons do gerador, sintetizados (substituem o microfone no Wokwi) |
@@ -141,13 +142,15 @@ O GPIO do ESP32-S3 fornece poucos mA a 3,3 V: **nunca ligue o motor direto no pi
 
 ### Opção A (padrão): transistor BC337 + diodo
 É o mesmo transistor do gerador, então já existe na bancada. O motor é alimentado pelo **VBAT** (bateria,
-3,0–4,2 V); o firmware limita o duty do PWM a 72% para o motor de 3 V não passar de ~3 V médios.
+3,0–4,2 V). O firmware calcula o duty do PWM pela tensão da bateria, para o motor de 3 V receber sempre
+2,3–3,0 V médios (vibra igual com a bateria cheia ou quase vazia), e dá um "chute" de 40 ms a 3,5 V no início
+de cada pulso para o motor partir rápido.
 
 ```
  VBAT (pino 2) ──┬───────────┬──────────┐
                  │           │          │
-          C1 ═ 10 µF    ┌────┴────┐     │
-                 │      │  MOTOR  │   D1 1N4148 (ou 1N5819)
+         C1 ═ 100 µF    ┌────┴────┐     │
+                 │      │  MOTOR  │   D1 1N5819
  GND ────────────┘      │  ERM 3V │     │  catodo (faixa) no VBAT
                         └────┬────┘     │
                              ├──────────┘     C2 100 nF em paralelo com o motor (reduz ruído)
@@ -164,8 +167,8 @@ O GPIO do ESP32-S3 fornece poucos mA a 3,3 V: **nunca ligue o motor direto no pi
 | Q1 | BC337 (ou 2N2222) | aguenta a corrente do motor (até ~120 mA na partida) com folga |
 | R1 | 470 Ω | corrente de base ≈ 5,5 mA: satura o transistor até ~110 mA e fica dentro do limite do GPIO |
 | R2 | 10 kΩ (base→GND) | mantém o motor desligado enquanto o ESP32 inicia (pino flutuando) |
-| D1 | 1N4148 ou 1N5819 | absorve o pico de tensão da bobina quando o motor desliga |
-| C1 | 10 µF | segura o VBAT nos picos de partida do motor |
+| D1 | 1N5819 (Schottky) | absorve o pico de tensão da bobina quando o motor desliga (aguenta a partida de até 150 mA) |
+| C1 | 100 µF / 10 V, ao lado do motor | segura o VBAT na partida do motor sem derrubar o 3,3 V da placa |
 | C2 | 100 nF cerâmico | reduz o ruído elétrico das escovas do motor |
 | PWM | 20 kHz | acima da faixa audível e da faixa do microfone |
 
@@ -200,22 +203,44 @@ Livres para o futuro: GPIO1, 2, 8, 9, 10, 11 (o GPIO3 é pino de *strapping* do 
 A pinagem antiga do `01_HARDWARE/CIRCUITO.md` (GPIO34/GPIO25) era do ESP32 clássico e não existe no S3.
 
 ### Alimentação e autonomia
-A placa já tem **carregador de bateria Li-Po (ETA6098)**, chaveamento USB/bateria e regulador de 3,3 V.
-Uma bateria Li-Po de 1 célula (3,7 V) basta; a tensão dela é lida pelo GPIO12 (comando `b` no serial).
+A placa já tem **carregador de bateria Li-Po (ETA6098)**, chaveamento USB/bateria e regulador de 3,3 V, mas
+**não tem** proteção da bateria, chave liga/desliga nem desligamento por bateria baixa. Análise completa:
+`reports/Pulseira Vincy com bateria.md`; ligações e lista de componentes: `01_HARDWARE/CIRCUITO.md` e `BOM.md`.
 
-Estimativas para ordem de grandeza (**nada medido ainda**):
+**Antes de ligar a primeira bateria (obrigatório):**
+1. **Meça o R18 da placa** (resistor do carregador). No esquemático ele é 82 kΩ, o que carrega a ~2 A: demais
+   para uma bateria de pulso. Troque para carregar a 150–300 mA (ver `01_HARDWARE/CIRCUITO.md`).
+2. Use bateria Li-Po **com proteção** (corte em ~3,0 V), de **~500 mAh**, e confira a **polaridade** do conector.
+3. Ponha uma **chave liga/desliga** no fio + da bateria.
+4. **Nunca carregue no pulso**; carregue sobre superfície não inflamável, com alguém olhando.
 
-| Parte | Consumo estimado | Quando | Como o firmware economiza |
-|---|---|---|---|
-| ESP32-S3 processando o áudio | ~20–30 mA | sempre | CPU a 80 MHz (`CPU_MHZ`) |
-| Wi-Fi conectado (modem sleep) | ~+20–40 mA em média, picos de mais de 100 mA | sempre | rádio dorme entre os sinais do roteador |
-| Luz de fundo da tela | `TODO: medir` | sempre | 10% em repouso, 100% só nos 8 s do alerta |
-| INMP441 | ~1,4 mA (datasheet) | sempre | — |
-| Motor | ~60–90 mA | só no aviso (~2 s) | — |
+Consumo estimado (**nada medido ainda**):
 
-Total provável: **~50–80 mA**. `autonomia (h) ≈ capacidade (mAh) ÷ consumo médio (mA)`: uma bateria de
-500 mAh daria ~6–10 h; uma de 1000 mAh, ~12–20 h. O Wi-Fi é a maior parte que dá para cortar: passar
-para BLE depois deve reduzir bastante. Medir com multímetro em série no VBAT antes de escolher a bateria.
+| Parte | Consumo estimado | Como o firmware economiza |
+|---|---|---|
+| ESP32-S3 ouvindo o tempo todo (80 MHz) + Wi-Fi da casa (modem sleep) | ~40 mA | CPU a 80 MHz; rádio dorme entre os sinais do roteador (o Wi-Fi soma só ~2 mA) |
+| ESP32-S3 + rede própria da pulseira (AP) | ~120 mA | o AP não pode dormir: sai do AP após 3 min sem app e volta a tentar a rede de casa |
+| Tela | ~0 mA apagada; ~8 mA acesa | apagada entre alertas (`LCD_DORMIR_REPOUSO`) |
+| INMP441 | ~2,3 mA a 3,3 V | — |
+| Alertas (10/hora) | ~1,2 mA em média | vibração e tela só no aviso |
+
+Total: **~44 mA** na rede de casa e **~125 mA** no AP. Com 80 % da bateria aproveitável:
+**500 mAh ≈ 9 h** (rede de casa) ou ~3 h (AP); 1000 mAh ≈ 18 h. Trocar o Wi-Fi por BLE muda pouco
+(o ESP32 precisa ficar acordado para ouvir); o que pesa é não ficar no AP.
+
+**O que o firmware faz com a bateria** (`bateria.h`, `config.h` seção 8):
+
+| Bateria (em repouso) | O que acontece |
+|---|---|
+| ≥ 3,60 V | normal (Wi-Fi a 11 dBm) |
+| < 3,60 V — fraca | tela de estado com "BATERIA FRACA", aviso no app; Wi-Fi a 8,5 dBm (picos menores) |
+| < 3,50 V — crítica | "CARREGUE JA", aviso no app e uma **vibração própria** (2 vibrações longas e fracas); alerta na tela mais curto |
+| < 3,35 V (3 leituras) | tela "BATERIA ESGOTADA" por 3 s, aviso no app, tudo desligado (deep sleep). Acorda a cada 5 min e só volta acima de 3,50 V |
+
+Por que desligar em 3,35 V: abaixo de ~3,4–3,6 V, cada transmissão do Wi-Fi derruba o 3,3 V da placa para
+menos de 3,0 V (mínimo do ESP32-S3), e o "brownout" do chip só age em ~2,44 V. A pulseira funcionaria fora da
+especificação sem reiniciar. Outras proteções: o motor parte 30 ms depois do envio do Wi-Fi (picos separados);
+o motivo de cada reinício (inclusive brownout) fica salvo e vai no status para o app (comando `r` no serial).
 
 ---
 
@@ -228,9 +253,13 @@ em tabelas no `vibracao.h` (e no futuro poderão vir do app). **Proposta: valida
 |---|---|---|---|
 | Buzina | emergência | 3 × (600 ms forte, pausa 200 ms) | 2,4 s |
 | Sirene | emergência | 2 × onda (sobe 30→100% em 500 ms, desce em 500 ms) | 2,0 s |
-| Alarme | alerta | 2 × (3 toques de 150 ms com pausas de 100 ms, pausa 500 ms) | 2,3 s |
+| Alarme | alerta | 2 × (3 toques de 150 ms com pausas de 120 ms, pausa 500 ms) | 2,4 s |
 | Telefone | atenção | 2 × ("trim-trim": 2 × 300 ms a 80%, pausa 600 ms) | 2,7 s |
-| Porta | rotina | 3 × (80 ms a 70%, pausa 170 ms) — "toc toc toc" | 0,75 s |
+| Porta | rotina | 3 × (150 ms a 60%, pausa 150 ms) — "toc toc toc" | 0,9 s |
+| (bateria crítica) | aviso | 2 × 400 ms fraco, pausa 200 ms | 1,0 s |
+
+O motor de moeda leva ~40 ms para começar a girar e ~90 ms para chegar à força total; por isso os pulsos têm pelo
+menos 150 ms e as pausas pelo menos 120 ms (com pulsos de 80 ms o "toc" quase não era sentido).
 
 Para sentir cada padrão sem tocar o som, digite `1` a `5` no monitor serial.
 
@@ -238,10 +267,14 @@ Para sentir cada padrão sem tocar o som, digite `1` a `5` no monitor serial.
 
 ## 5a. Tela
 
-- **Repouso:** "VINCY", "Ouvindo...", a rede Wi-Fi, o endereço IP (para o app) e a bateria. Luz de fundo a 10%.
+- **Estado:** "VINCY", "Ouvindo...", a rede Wi-Fi, o endereço IP (para o app), a bateria (% e tensão) e, se for
+  o caso, a faixa vermelha "BATERIA FRACA". Aparece por 10 s ao ligar, ao apertar o botão **BOOT** e quando a
+  bateria fica fraca. Luz de fundo a 10%.
+- **Entre alertas a tela fica apagada** (luz 0 e controlador em "sleep"): economiza ~7–9 mA, cerca de 1,5 h a mais
+  numa bateria de 500 mAh. Para deixar a tela de estado sempre acesa: `LCD_DORMIR_REPOUSO 0`.
 - **Alerta:** tela inteira na cor da urgência (vermelho = emergência, laranja = alerta, azul = atenção,
   verde = rotina), símbolo, nome do som em letras grandes e a urgência. Luz a 100% por 8 s.
-- Ajustes em `config.h`: `LCD_TEMPO_ALERTA_MS`, `LCD_BRILHO_REPOUSO` (0 apaga a tela em repouso e economiza bateria),
+- Ajustes em `config.h`: `LCD_TEMPO_ALERTA_MS`, `LCD_BRILHO_REPOUSO`, `LCD_DORMIR_REPOUSO`, `LCD_TEMPO_ESTADO_MS`,
   `LCD_INVERTER_CORES` (se as cores saírem trocadas, por exemplo fundo branco em vez de preto).
 - Precisa da biblioteca **Adafruit GFX Library** (Arduino IDE → Gerenciador de Bibliotecas).
 - A sequência de inicialização do controlador JD9853 veio do exemplo da Waveshare. **Ainda não testada na placa.**
@@ -251,6 +284,8 @@ Para sentir cada padrão sem tocar o som, digite `1` a `5` no monitor serial.
 A pulseira vira um pequeno servidor web. Ela tenta a **rede de casa** (configure em `segredos.h`, copiando
 `segredos_exemplo.h`). Se não houver rede configurada, ou se não conectar em 20 s, ela **cria a própria rede**
 `Vincy-pulseira` (senha `vincy1234`) e fica em `http://192.168.4.1`. O endereço aparece na tela e no serial.
+A rede própria gasta ~3× mais bateria: com a rede de casa configurada, depois de 3 min sem nenhum app conectado
+a pulseira volta a tentar a rede de casa (e, se a rede de casa cair por mais de 1 min, ela cria a própria rede).
 
 | Endereço | Para quê |
 |---|---|
@@ -262,8 +297,11 @@ A pulseira vira um pequeno servidor web. Ela tenta a **rede de casa** (configure
 Mensagens da pulseira para o app:
 ```json
 {"tipo":"evento","id":12,"evento":"sirene","urgencia":"emergencia","t_ms":123456}
-{"tipo":"status","dispositivo":"vincy-pulseira","bateria_v":3.91,"rssi":-58,"ip":"192.168.0.20",
+{"tipo":"status","dispositivo":"vincy-pulseira","bateria_v":3.91,"bateria_pct":70,"bateria_estado":"normal",
+ "reset":"ligou","boots":12,"brownouts":0,"rssi":-58,"ip":"192.168.0.20","rede":"Wi-Fi de casa",
  "ativos":{"buzina":true,"sirene":true,"alarme":true,"telefone":true,"batida_na_porta":true},"t_ms":123456}
+{"tipo":"aviso","aviso":"bateria_fraca","bateria_v":3.58,"bateria_pct":10,"t_ms":123456}
+{"tipo":"aviso","aviso":"bateria_esgotada","bateria_v":3.33,"t_ms":123456}
 ```
 Comandos do app para a pulseira:
 ```json
@@ -322,11 +360,12 @@ No modo de simulação a tela e o Wi-Fi ficam desligados (o Wokwi não tem essa 
 | 1 | Transistor BC337 (ou 2N2222) | opção A |
 | 1 | Resistor 470 Ω | R1 |
 | 1 | Resistor 10 kΩ | R2 |
-| 1 | Diodo 1N4148 (ou 1N5819) | D1 |
-| 1 | Capacitor eletrolítico 10 µF (10 V ou mais) | C1 |
+| 1 | Diodo 1N5819 | D1 |
+| 1 | Capacitor eletrolítico 100 µF (10 V ou mais) | C1 |
 | 1 | Capacitor cerâmico 100 nF | C2 |
 | — | ou: módulo **DRV2605L** no lugar de Q1, R1, R2, D1 e C2 | opção B |
-| 1 | Bateria Li-Po 3,7 V (1 célula) | capacidade a definir após medir o consumo |
+| 1 | Bateria Li-Po 3,7 V (1 célula) **com proteção**, ~500 mAh (503035) | ver seção 4 antes de ligar |
+| 1 | Chave deslizante mini (SS12D00) | no fio + da bateria |
 | 1 | Cabo USB-C de **dados** | |
 
 ### 7.2 Prepare o computador
@@ -343,13 +382,17 @@ A tela e o Wi-Fi já estão na placa: não precisam de ligação.
    WS → pino 19 (GPIO5); SD → pino 21 (GPIO6). Fios curtos (até ~10 cm): o I2S é sensível a fio longo.
 2. **Motor, opção A** (desenho da seção 3): emissor do BC337 → GND; base → R1 470 Ω → pino 22 (GPIO7);
    R2 10 kΩ entre a base e o GND; coletor → um fio do motor; o outro fio do motor → pino 2 (VBAT);
-   diodo em paralelo com o motor, **faixa no VBAT**; 100 nF em paralelo com o motor; 10 µF entre VBAT e GND
-   (perna **longa** no VBAT).
+   diodo em paralelo com o motor, **faixa no VBAT**; 100 nF em paralelo com o motor; 100 µF entre VBAT e GND,
+   ao lado do motor (perna **longa** no VBAT). O GND do motor vai num fio próprio até o GND da placa.
    ⚠️ No BC337 (face plana para você, pernas para baixo) a ordem é **C-B-E**; confira o datasheet do seu componente.
 3. **Motor, opção B:** DRV2605L VIN → 3V3; GND → GND; SDA → pino 12; SCL → pino 10; fios do motor nas saídas
    OUT+/OUT− do módulo. No `config.h`: `#define DRIVER_MOTOR DRIVER_DRV2605L`.
 
+4. **Bateria:** fio + da bateria → chave → + do conector de bateria da placa; fio − direto no − do conector.
+   Confira com o multímetro a polaridade do conector **antes** de encaixar.
+
 ### 7.4 Confira antes de ligar
+- [ ] **R18 medido** e carregador ajustado para 150–300 mA (seção 4). Até lá, não ligue USB com a bateria conectada.
 - [ ] O motor **não** está ligado direto em nenhum GPIO.
 - [ ] Microfone no **3V3**, nunca no VBAT nem no 5 V.
 - [ ] Diodo e capacitor eletrolítico na polaridade certa.
@@ -363,12 +406,15 @@ A tela e o Wi-Fi já estão na placa: não precisam de ligação.
 
 ### 7.6 Teste
 1. Monitor serial em 115200. Deve aparecer `Vincy - pulseira...`, o driver do motor e `Audio: microfone INMP441`.
-2. Digite `1` a `5`: o motor vibra cada padrão e a tela mostra o alerta.
-3. No celular, conecte na mesma rede da pulseira e abra o endereço que aparece na tela. Os botões da página
+2. Digite `1` a `5`: o motor vibra cada padrão e a tela mostra o alerta. Depois de 8 s a tela apaga; o botão
+   **BOOT** (ou `s`) mostra a tela de estado.
+3. **Bateria:** meça o VBAT com o multímetro e digite `c` seguido da tensão (ex.: `c3.92`) para calibrar; depois
+   `b` mostra tensão, % e estado. `r` mostra o motivo do último reinício e quantos brownouts já houve.
+4. No celular, conecte na mesma rede da pulseira e abra o endereço que aparece na tela. Os botões da página
    também disparam a vibração, e os alertas aparecem lá na hora.
-4. Digite `d`: o diagnóstico mostra 5 colunas por quadro (`db piso f0 proeminencia dbGrave`). Fale perto do
+5. Digite `d`: o diagnóstico mostra 5 colunas por quadro (`db piso f0 proeminencia dbGrave`). Fale perto do
    microfone: o `db` deve subir. Se ficar parado num valor fixo ou em zero, confira as ligações do I2S.
-5. Toque os sons com o **gerador** (`02_FIRMWARE/wokwi/`) a ~1 m: cada um deve gerar o JSON e a vibração.
+6. Toque os sons com o **gerador** (`02_FIRMWARE/wokwi/`) a ~1 m: cada um deve gerar o JSON e a vibração.
 
 ### 7.7 Calibração (com o gerador e, depois, com sons reais)
 1. Ligue o diagnóstico (`d`) e toque um som de cada vez. Abra o **Plotter Serial** para ver as curvas.
@@ -383,12 +429,16 @@ A tela e o Wi-Fi já estão na placa: não precisam de ligação.
 | Monitor serial vazio | **USB CDC On Boot: Enabled**; baud 115200; aperte RESET |
 | `db` não muda com som | SCK/WS/SD trocados; L/R do microfone no GND; microfone no 3V3 |
 | Motor não vibra no teste `1`..`5` | ordem C-B-E do transistor; R1 na base; motor no VBAT com a bateria ligada (sem bateria, veja a nota abaixo da tabela) |
-| Placa reinicia quando vibra | capacitor de 10 µF; bateria fraca |
+| Placa reinicia quando vibra | capacitor de 100 µF ao lado do motor; GND do motor em fio próprio; bateria fraca (`r` mostra "brownout") |
+| Tela não acende | ela apaga entre alertas: aperte BOOT ou digite `s` |
+| Só no USB, sem bateria, a placa fica apagada e o serial diz "continua desligada" | sem bateria o VBAT fica com a saída do carregador e a leitura pode sair baixa: para bancada sem bateria use `BATERIA_PROTECAO 0` no `config.h` (volte para 1 antes de usar com bateria) |
+| Bateria com leitura estranha | calibre com `c<volts>`; se continuar falhando com Wi-Fi, monte o 2º divisor no GPIO2 (`01_HARDWARE/BOM.md`, O1) |
 | Reconhece o som errado | rode o diagnóstico e compare a f0 com as faixas do `config.h` |
 | Dispara sozinho com barulho | aumente `LIMIAR_PROEMINENCIA_DB`, `PORTA_MIN_BATIDAS` ou as durações mínimas |
 
 Sem bateria, o pino VBAT fica só com a saída do carregador da placa, que não é uma fonte estável para o motor.
-Para testar na bancada sem bateria, ligue o + do motor no 3V3 e ajuste `MOTOR_DUTY_MAX` para 0,9.
+Para testar na bancada sem bateria, ligue o + do motor no 3V3 (o firmware calcula o duty para ~3,7 V; o
+motor vibra um pouco mais fraco, o que não atrapalha o teste).
 
 ---
 
@@ -417,8 +467,11 @@ Rode de novo sempre que mudar algum limiar no `config.h`, para ver se não pioro
 - **A escuta pausa durante a vibração** (~1 a 3 s). Um segundo som nesse intervalo só é avisado se continuar depois.
 - **Tela e Wi-Fi ainda não testados na placa** (só compilados). A inicialização do LCD veio do exemplo da Waveshare.
 - **Wi-Fi primeiro, BLE depois** (decisão do autor, 2026-12-09). O Wi-Fi é o maior consumo depois do próprio ESP32.
-- Com o Wi-Fi ligado, a leitura da bateria (GPIO12, ADC2) pode falhar; o firmware mantém a última leitura válida.
+- Com o Wi-Fi ligado, a leitura da bateria (GPIO12, ADC2) pode voltar corrompida: o firmware descarta valores
+  fora de 2,5–4,5 V e usa a mediana de 16 amostras. Se ainda falhar, 2º divisor no GPIO2 (ADC1).
+- A placa não sabe se está carregando (o LED de carga não vai a um GPIO) nem a temperatura da bateria.
 - Sem autenticação nos comandos do app (ver 5b, "Segurança").
 - O código compila no core Arduino-ESP32 2.0.14 (testado). Para o core 3.x há compatibilidade no código, mas
   não foi compilado; o driver I2S usado é o "legado", que no 3.x gera um aviso de obsoleto mas funciona.
-- Consumo e autonomia: **nada medido ainda**.
+- Consumo e autonomia: **nada medido ainda** (estimativas em `reports/Pulseira Vincy com bateria.md`, com o
+  plano de 10 testes de bancada e os critérios de aprovação).
